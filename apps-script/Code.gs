@@ -41,6 +41,11 @@ var COLUNAS_EMPRESAS = [
   'Primeiro cadastro', 'Último cadastro', 'Nº de estagiários'
 ];
 
+var SITUACOES = [
+  'Aguardando análise', 'Em análise', 'Pendência com o aluno', 'Aprovado',
+  'Relatório entregue', 'Concluído', 'Indeferido'
+];
+
 var STATUS_TEXTO = {
   publico: 'Público',
   privado: 'Privado',
@@ -71,6 +76,11 @@ function doPost(e) {
         return json_(submit_(data));
       case 'submitReport':
         return json_(submitReport_(data));
+      case 'adminLogin':
+      case 'adminListar':
+      case 'adminAtualizar':
+      case 'adminReverificar':
+        return json_(admin_(req.action, data));
       default:
         return json_({ ok: false, error: 'Ação desconhecida.' });
     }
@@ -102,7 +112,7 @@ function setup() {
 
   // validação de lista na coluna Situação, para a coordenação
   var regra = SpreadsheetApp.newDataValidation()
-    .requireValueInList(['Aguardando análise', 'Em análise', 'Pendência com o aluno', 'Aprovado', 'Relatório entregue', 'Concluído', 'Indeferido'], true)
+    .requireValueInList(SITUACOES, true)
     .setAllowInvalid(true).build();
   est.getRange(2, COLUNAS_ESTAGIOS.indexOf('Situação') + 1, est.getMaxRows() - 1, 1).setDataValidation(regra);
 
@@ -454,23 +464,145 @@ function reverificarTodosOsLinks() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_ESTAGIOS);
   var n = sh.getLastRow();
   if (n < 2) return;
-  var pares = [
-    ['Link TCE', 'Status TCE'], ['Link Plano de Atividades', 'Status Plano'], ['Link Seguro', 'Status Seguro'],
-    ['Link Relatório', 'Status Relatório'], ['Link Avaliação', 'Status Avaliação'], ['Link Frequência', 'Status Frequência']
-  ];
-  var valores = sh.getRange(2, 1, n - 1, COLUNAS_ESTAGIOS.length).getValues();
-  var colData = COLUNAS_ESTAGIOS.indexOf('Última verificação de links') + 1;
+  var valores = sh.getDataRange().getValues();
+  var headers = valores[0];
   var inicio = Date.now();
-  for (var i = 0; i < valores.length; i++) {
+  for (var i = 1; i < valores.length; i++) {
     if (Date.now() - inicio > 5 * 60 * 1000) break; // limite de execução do Apps Script
-    // grava só as colunas de status, para não reescrever dados digitados pelos alunos
-    pares.forEach(function (p) {
-      var ci = COLUNAS_ESTAGIOS.indexOf(p[0]), cs = COLUNAS_ESTAGIOS.indexOf(p[1]);
-      var url = String(valores[i][ci] || '');
-      if (url) sh.getRange(i + 2, cs + 1).setValue(STATUS_TEXTO[checkLink_(url).status] || '');
-    });
-    sh.getRange(i + 2, colData).setValue(new Date());
+    if (valores[i][0] !== '') reverificarLinha_(sh, i + 1, headers, valores[i]);
   }
+}
+
+var PARES_LINKS = [
+  ['Link TCE', 'Status TCE'], ['Link Plano de Atividades', 'Status Plano'], ['Link Seguro', 'Status Seguro'],
+  ['Link Relatório', 'Status Relatório'], ['Link Avaliação', 'Status Avaliação'], ['Link Frequência', 'Status Frequência']
+];
+
+/** Grava só as colunas de status, para não reescrever dados digitados pelos alunos. */
+function reverificarLinha_(sh, row, headers, linha) {
+  PARES_LINKS.forEach(function (p) {
+    var ci = headers.indexOf(p[0]), cs = headers.indexOf(p[1]);
+    if (ci < 0 || cs < 0) return;
+    var url = String(linha[ci] || '');
+    if (url) sh.getRange(row, cs + 1).setValue(STATUS_TEXTO[checkLink_(url).status] || '');
+  });
+  var colData = headers.indexOf('Última verificação de links');
+  if (colData >= 0) sh.getRange(row, colData + 1).setValue(new Date());
+}
+
+/* ======================== Área da coordenação ======================== */
+
+var PROP_CHAVE = 'CHAVE_COORDENACAO';
+
+/**
+ * Execute pelo editor para criar (ou trocar) a chave de acesso da página da
+ * coordenação. A chave aparece em Execução > Registro de execução.
+ */
+function gerarChaveCoordenacao() {
+  var chave = Utilities.getUuid().replace(/-/g, '').slice(0, 20).match(/.{5}/g).join('-');
+  PropertiesService.getScriptProperties().setProperty(PROP_CHAVE, chave);
+  Logger.log('Nova chave da coordenação: ' + chave);
+  return chave;
+}
+
+function autenticar_(chave) {
+  var cache = CacheService.getScriptCache();
+  var falhas = Number(cache.get('adm_falhas') || 0);
+  if (falhas >= 10) return 'Muitas tentativas inválidas. Aguarde 15 minutos e tente de novo.';
+  var certa = PropertiesService.getScriptProperties().getProperty(PROP_CHAVE);
+  if (!certa) return 'A chave da coordenação ainda não foi criada. Execute gerarChaveCoordenacao no Apps Script.';
+  if (String(chave || '').trim().toLowerCase() !== certa) {
+    cache.put('adm_falhas', String(falhas + 1), 900);
+    Utilities.sleep(800);
+    return 'Chave de acesso inválida.';
+  }
+  return '';
+}
+
+function admin_(acao, d) {
+  var erro = autenticar_(d.chave);
+  if (erro) return { ok: false, auth: false, error: erro };
+  if (acao === 'adminLogin') return { ok: true };
+  if (acao === 'adminListar') return listar_();
+  if (acao === 'adminAtualizar') return atualizar_(d);
+  if (acao === 'adminReverificar') return reverificarProtocolo_(String(d.protocolo || ''));
+  return { ok: false, error: 'Ação desconhecida.' };
+}
+
+function valorJson_(v, tz) {
+  if (v instanceof Date) return Utilities.formatDate(v, tz, "yyyy-MM-dd'T'HH:mm:ss");
+  return v;
+}
+
+function linhaObjeto_(headers, linha, tz) {
+  var o = {};
+  headers.forEach(function (h, i) { if (h) o[h] = valorJson_(linha[i], tz); });
+  return o;
+}
+
+function lerAba_(nome) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nome);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var v = sh.getDataRange().getValues();
+  var tz = Session.getScriptTimeZone();
+  return v.slice(1)
+    .filter(function (r) { return r[0] !== ''; })
+    .map(function (r) { return linhaObjeto_(v[0], r, tz); });
+}
+
+function listar_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  return {
+    ok: true,
+    estagios: lerAba_(ABA_ESTAGIOS),
+    empresas: lerAba_(ABA_EMPRESAS),
+    situacoes: SITUACOES,
+    planilhaUrl: ss.getUrl(),
+    geradoEm: new Date().toISOString()
+  };
+}
+
+function encontrarProtocolo_(sh, protocolo) {
+  var v = sh.getDataRange().getValues();
+  var ci = v[0].indexOf('Protocolo');
+  for (var i = 1; i < v.length; i++) {
+    if (String(v[i][ci]) === protocolo) return { row: i + 1, headers: v[0], linha: v[i] };
+  }
+  return null;
+}
+
+function linhaAtual_(sh, row, headers) {
+  var linha = sh.getRange(row, 1, 1, headers.length).getValues()[0];
+  return linhaObjeto_(headers, linha, Session.getScriptTimeZone());
+}
+
+function atualizar_(d) {
+  var protocolo = String(d.protocolo || '').trim().toUpperCase();
+  if (SITUACOES.indexOf(d.situacao) < 0) return { ok: false, error: 'Situação inválida.' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_ESTAGIOS);
+    var achado = encontrarProtocolo_(sh, protocolo);
+    if (!achado) return { ok: false, error: 'Protocolo não encontrado.' };
+    var h = achado.headers;
+    sh.getRange(achado.row, h.indexOf('Situação') + 1).setValue(d.situacao);
+    var co = h.indexOf('Observações da coordenação');
+    if (co >= 0) sh.getRange(achado.row, co + 1).setValue(limpo_(d.observacoes, 2000));
+    log_('coordenacao', protocolo, d.situacao);
+    return { ok: true, estagio: linhaAtual_(sh, achado.row, h) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function reverificarProtocolo_(protocolo) {
+  protocolo = protocolo.trim().toUpperCase();
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_ESTAGIOS);
+  var achado = encontrarProtocolo_(sh, protocolo);
+  if (!achado) return { ok: false, error: 'Protocolo não encontrado.' };
+  reverificarLinha_(sh, achado.row, achado.headers, achado.linha);
+  return { ok: true, estagio: linhaAtual_(sh, achado.row, achado.headers) };
 }
 
 function log_(tipo, acao, detalhe) {

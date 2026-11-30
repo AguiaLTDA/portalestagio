@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Coordenação de Estágios | UniVC</title>
+  <link rel="icon" href="assets/logo-univc.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/coordenacao.css">
+</head>
+<body class="adm">
+
+  <div class="demo-banner" id="demoBanner" hidden>
+    <strong>Dados de exemplo.</strong> Esta visualização usa alunos fictícios, só para conhecer a página.
+  </div>
+
+  <header class="topbar">
+    <div class="container container-wide topbar-inner">
+      <a href="index.html" class="brand" aria-label="Voltar ao Portal de Estágio">
+        <img src="assets/logo-univc.png" alt="UNIVC – Centro Universitário Vale do Cricaré" width="150" height="54">
+        <span class="brand-tag">Coordenação de Estágios</span>
+      </a>
+      <div class="adm-actions" id="topActions" hidden>
+        <span class="adm-updated" id="updatedAt"></span>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnRefresh">↻ Atualizar</button>
+        <a class="btn btn-ghost btn-sm" id="btnSheet" href="#" target="_blank" rel="noopener">Abrir planilha</a>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnLogout">Sair</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ LOGIN ============ -->
+    <section class="adm-login" id="loginView">
+      <form class="card login-card" id="loginForm" novalidate>
+        <div class="login-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        </div>
+        <h1>Área da coordenação</h1>
+        <p>Informe a chave de acesso para ver os cadastros de estágio.</p>
+        <div class="field">
+          <label for="chave">Chave de acesso</label>
+          <input id="chave" name="chave" type="password" autocomplete="current-password" placeholder="xxxxx-xxxxx-xxxxx-xxxxx" required>
+        </div>
+        <label class="check check-sm">
+          <input type="checkbox" id="lembrar">
+          <span>Manter conectado neste navegador até fechar a aba</span>
+        </label>
+        <div class="form-error" id="loginError" role="alert" hidden></div>
+        <button type="submit" class="btn btn-primary btn-lg btn-block" id="btnLogin">Entrar</button>
+        <p class="note">A chave é criada pela função <code>gerarChaveCoordenacao</code> no Apps Script. Não compartilhe com alunos.</p>
+      </form>
+    </section>
+
+    <!-- ============ PAINEL ============ -->
+    <section class="adm-main" id="dashView" hidden>
+      <div class="container container-wide">
+
+        <div class="kpis" id="kpis"></div>
+
+        <div class="adm-charts">
+          <div class="card panel">
+            <div class="panel-head">
+              <h2>Cadastros por curso</h2>
+              <span class="panel-hint">Clique para filtrar</span>
+            </div>
+            <div class="bars" id="chartCursos"></div>
+          </div>
+          <div class="card panel">
+            <div class="panel-head">
+              <h2>Por situação</h2>
+              <span class="panel-hint">Clique para filtrar</span>
+            </div>
+            <div class="bars" id="chartSituacoes"></div>
+          </div>
+        </div>
+
+        <div class="card panel">
+          <div class="adm-tabs" role="tablist">
+            <button class="adm-tab is-active" role="tab" aria-selected="true" data-tab="estagios">Estágios <span class="count" id="countEstagios">0</span></button>
+            <button class="adm-tab" role="tab" aria-selected="false" data-tab="empresas">Empresas <span class="count" id="countEmpresas">0</span></button>
+          </div>
+
+          <!-- Estágios -->
+          <div data-tabpanel="estagios">
+            <div class="filters">
+              <div class="filter-search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input type="search" id="fBusca" placeholder="Buscar por nome, CPF, matrícula, protocolo ou empresa" aria-label="Buscar">
+              </div>
+              <select id="fCurso" aria-label="Filtrar por curso"><option value="">Todos os cursos</option></select>
+              <select id="fSituacao" aria-label="Filtrar por situação"><option value="">Todas as situações</option></select>
+              <select id="fTipo" aria-label="Filtrar por tipo">
+                <option value="">Todos os tipos</option>
+                <option>Obrigatório</option>
+                <option>Não obrigatório</option>
+              </select>
+              <select id="fRelatorio" aria-label="Filtrar por relatório">
+                <option value="">Relatório: todos</option>
+                <option value="sim">Relatório entregue</option>
+                <option value="nao">Relatório não entregue</option>
+              </select>
+              <label class="chip-toggle"><input type="checkbox" id="fProblema"><span>Só links com problema</span></label>
+            </div>
+            <div class="filters-foot">
+              <span id="resultCount" aria-live="polite"></span>
+              <div>
+                <button type="button" class="btn-link" id="btnClear">Limpar filtros</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnCsv">⤓ Exportar CSV</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="adm-table" id="tblEstagios">
+                <thead>
+                  <tr>
+                    <th data-sort="Protocolo">Protocolo</th>
+                    <th data-sort="Nome">Aluno</th>
+                    <th data-sort="Curso">Curso</th>
+                    <th data-sort="Empresa">Empresa</th>
+                    <th data-sort="Início">Período</th>
+                    <th>Documentos</th>
+                    <th data-sort="Situação">Situação</th>
+                    <th data-sort="Data do cadastro" class="is-sorted desc">Cadastro</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+              <div class="empty" id="emptyEstagios" hidden>Nenhum cadastro encontrado com esses filtros.</div>
+            </div>
+          </div>
+
+          <!-- Empresas -->
+          <div data-tabpanel="empresas" hidden>
+            <div class="filters">
+              <div class="filter-search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input type="search" id="fEmpresa" placeholder="Buscar por nome, CNPJ ou cidade" aria-label="Buscar empresa">
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="adm-table" id="tblEmpresas">
+                <thead>
+                  <tr><th>Empresa</th><th>CNPJ</th><th>Cidade/UF</th><th>Contato</th><th class="num">Estagiários</th><th>Último cadastro</th></tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+              <div class="empty" id="emptyEmpresas" hidden>Nenhuma empresa encontrada.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="loading" id="loading" hidden><span class="spinner"></span> Carregando dados…</div>
+  </main>
+
+  <!-- ============ DETALHE ============ -->
+  <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+    <header class="drawer-head">
+      <div>
+        <span class="drawer-proto" id="drawerProto"></span>
+        <h2 id="drawerTitle"></h2>
+        <p id="drawerSub"></p>
+      </div>
+      <button type="button" class="drawer-close" id="drawerClose" aria-label="Fechar">×</button>
+    </header>
+    <div class="drawer-body" id="drawerBody"></div>
+    <form class="drawer-foot" id="statusForm">
+      <div class="field">
+        <label for="dSituacao">Situação</label>
+        <select id="dSituacao"></select>
+      </div>
+      <div class="field">
+        <label for="dObs">Observações da coordenação</label>
+        <textarea id="dObs" rows="2" maxlength="2000" placeholder="Ex.: TCE sem assinatura da empresa; aluno avisado em 10/11."></textarea>
+      </div>
+      <div class="form-error" id="drawerError" role="alert" hidden></div>
+      <div class="drawer-buttons">
+        <button type="button" class="btn btn-ghost" id="btnRecheck">↻ Reverificar links</button>
+        <button type="submit" class="btn btn-primary" id="btnSave">Salvar</button>
+      </div>
+    </form>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="assets/config.js"></script>
+  <script src="assets/coordenacao.js"></script>
+</body>
+</html>
